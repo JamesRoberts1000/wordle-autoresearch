@@ -1,0 +1,931 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14 Experiments, Zero Humans — an AI agent's Wordle research</title>
+<meta name="description" content="An AI agent autonomously ran 14 experiments to evolve a Wordle solver tuned to the real NYT answer distribution — scored on hidden answers, verified on a held-out test set.">
+<meta property="og:title" content="14 Experiments, Zero Humans">
+<meta property="og:description" content="An AI agent's autonomous hunt for a better Wordle solver.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%236aaa64'/%3E%3Ctext x='32' y='44' font-family='sans-serif' font-size='36' font-weight='700' fill='white' text-anchor='middle'%3EW%3C/text%3E%3C/svg%3E">
+<style>
+/* ============ theme tokens (dark default) ============ */
+:root {
+  color-scheme: dark;
+  --page: #0d0d10;
+  --surface: #16161a;
+  --surface-2: #1d1d23;
+  --ink: #f4f4f2;
+  --ink-2: #b8b8bd;
+  --ink-3: #8b8b91;
+  --grid: #26262c;
+  --baseline: #3a3a41;
+  --border: rgba(255,255,255,0.10);
+  /* chart marks — dark-band validated set */
+  --c-keep: #5c9955;
+  --c-accent: #a99441;
+  --c-mut: #93959a;
+  /* brand tiles (authentic Wordle) */
+  --tile-g: #6aaa64;
+  --tile-y: #c9b458;
+  --tile-b: #3a3a3c;
+  --tile-ink: #ffffff;
+  --tile-empty-border: #3a3a3c;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --page: #f9f9f7;
+    --surface: #ffffff;
+    --surface-2: #f2f2ef;
+    --ink: #131313;
+    --ink-2: #4c4c50;
+    --ink-3: #77777c;
+    --grid: #e6e6e1;
+    --baseline: #c9c9c3;
+    --border: rgba(0,0,0,0.10);
+    --c-keep: #6aaa64;
+    --c-accent: #c9b458;
+    --c-mut: #787c7e;
+    --tile-b: #787c7e;
+    --tile-empty-border: #d3d6da;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #f9f9f7;
+  --surface: #ffffff;
+  --surface-2: #f2f2ef;
+  --ink: #131313;
+  --ink-2: #4c4c50;
+  --ink-3: #77777c;
+  --grid: #e6e6e1;
+  --baseline: #c9c9c3;
+  --border: rgba(0,0,0,0.10);
+  --c-keep: #6aaa64;
+  --c-accent: #c9b458;
+  --c-mut: #787c7e;
+  --tile-b: #787c7e;
+  --tile-empty-border: #d3d6da;
+}
+
+/* ============ base ============ */
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-underline-offset: 2px; }
+a:hover { color: var(--c-keep); }
+.wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
+.prose { max-width: 68ch; }
+h1, h2, h3 { line-height: 1.15; margin: 0 0 .5em; letter-spacing: -0.01em; }
+h2 { font-size: 1.7rem; }
+h3 { font-size: 1.12rem; }
+p { margin: 0 0 1em; color: var(--ink-2); }
+p strong, li strong { color: var(--ink); }
+section { padding: 64px 0 24px; }
+small, .muted { color: var(--ink-3); }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: .88em;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+
+/* ============ top bar ============ */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  background: color-mix(in srgb, var(--page) 86%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.topbar .wrap { display: flex; align-items: center; gap: 16px; padding-top: 10px; padding-bottom: 10px; }
+.topbar .brand { font-weight: 700; font-size: .95rem; margin-right: auto; white-space: nowrap; }
+.topbar nav { display: flex; gap: 14px; font-size: .85rem; overflow-x: auto; }
+.topbar nav a { text-decoration: none; color: var(--ink-2); white-space: nowrap; }
+.topbar nav a:hover { color: var(--ink); }
+#themeBtn {
+  background: var(--surface-2); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 10px; cursor: pointer; font: inherit; font-size: .85rem;
+}
+
+/* ============ tiles ============ */
+.tiles { display: flex; gap: 6px; }
+.tile {
+  width: 52px; height: 52px;
+  display: grid; place-items: center;
+  font-weight: 700; font-size: 1.7rem; text-transform: uppercase;
+  color: var(--tile-ink);
+  border-radius: 4px;
+  user-select: none;
+}
+.tile.g { background: var(--tile-g); }
+.tile.y { background: var(--tile-y); }
+.tile.b { background: var(--tile-b); }
+.tile.e { background: transparent; color: var(--ink); border: 2px solid var(--tile-empty-border); }
+.tiles.small .tile { width: 34px; height: 34px; font-size: 1.05rem; border-radius: 3px; }
+.sec-head { display: flex; flex-direction: column; gap: 14px; margin-bottom: 26px; }
+.sec-head .kicker { font-size: .8rem; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+
+/* hero tile flip */
+@keyframes flipIn {
+  0% { transform: rotateX(0); background: transparent; color: var(--ink); }
+  49% { transform: rotateX(90deg); background: transparent; color: var(--ink); }
+  51% { transform: rotateX(90deg); }
+  100% { transform: rotateX(0); }
+}
+.hero .tile.flip {
+  background: var(--tile-g); color: var(--tile-ink);
+  border: 0;
+  animation: flipIn .55s ease-in both;
+}
+.hero .tile.flip:nth-child(1) { animation-delay: .15s; }
+.hero .tile.flip:nth-child(2) { animation-delay: .35s; }
+.hero .tile.flip:nth-child(3) { animation-delay: .55s; }
+.hero .tile.flip:nth-child(4) { animation-delay: .75s; }
+.hero .tile.flip:nth-child(5) { animation-delay: .95s; }
+@media (prefers-reduced-motion: reduce) {
+  .hero .tile.flip { animation: none; }
+}
+
+/* ============ hero ============ */
+.hero { padding-top: 84px; padding-bottom: 40px; }
+.hero h1 { font-size: clamp(2.1rem, 6vw, 3.4rem); margin: 26px 0 10px; }
+.hero .sub { font-size: 1.12rem; max-width: 56ch; }
+.stats {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px; margin-top: 34px;
+}
+.stat {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px 18px;
+}
+.stat .v { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; }
+.stat .v .dim { color: var(--ink-3); font-weight: 600; }
+.stat .k { font-size: .82rem; color: var(--ink-3); margin-top: 2px; }
+.stat .v .up { color: var(--c-keep); }
+
+/* ============ cards ============ */
+.cards3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px 20px;
+}
+.card h3 { margin-bottom: 6px; }
+.card p { margin: 0; font-size: .95rem; }
+
+/* ============ split bar ============ */
+.splitbar { display: flex; gap: 3px; margin: 18px 0 6px; border-radius: 8px; overflow: hidden; }
+.splitbar div { padding: 10px 12px; font-size: .82rem; font-weight: 600; color: #fff; min-width: 0; }
+.splitbar .dev { flex: 70; background: var(--c-mut); }
+.splitbar .val { flex: 20; background: var(--c-accent); }
+.splitbar .test { flex: 10; background: var(--c-keep); }
+.splitkey { display: flex; flex-wrap: wrap; gap: 18px; font-size: .85rem; color: var(--ink-2); margin-bottom: 14px; }
+.splitkey b { color: var(--ink); }
+
+/* ============ charts ============ */
+figure.chart { margin: 26px 0 8px; }
+.chart-frame {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 18px 14px 10px;
+  overflow-x: auto;
+}
+.chart-frame svg { display: block; min-width: 640px; width: 100%; height: auto; }
+figcaption { font-size: .85rem; color: var(--ink-3); margin-top: 10px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: .85rem; color: var(--ink-2); margin: 10px 2px 0; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+.sw.line { height: 3px; border-radius: 2px; width: 18px; }
+.axis { fill: var(--ink-3); font-size: 12px; }
+.axis-t { fill: var(--ink-3); font-size: 12px; }
+.dlabel { fill: var(--ink); font-size: 12px; font-weight: 600; }
+.dlabel2 { fill: var(--ink-2); font-size: 12px; }
+svg .hit { fill: transparent; cursor: pointer; }
+svg .hit:focus { outline: none; }
+svg .hit:focus + .focusring, svg .hit:hover + .focusring { opacity: 1; }
+.focusring { opacity: 0; stroke: var(--ink); stroke-width: 1.5; fill: none; }
+
+details.tableview { margin: 10px 0 0; font-size: .9rem; }
+details.tableview summary { cursor: pointer; color: var(--ink-3); }
+details.tableview table { border-collapse: collapse; margin-top: 10px; width: 100%; }
+details.tableview th, details.tableview td {
+  text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--grid);
+  font-variant-numeric: tabular-nums;
+}
+details.tableview th { color: var(--ink-3); font-weight: 600; font-size: .82rem; }
+
+#tooltip {
+  position: absolute; z-index: 90; pointer-events: none;
+  background: var(--surface-2); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 7px 11px; font-size: .82rem; line-height: 1.45;
+  max-width: 260px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  opacity: 0; transition: opacity .12s;
+}
+#tooltip.show { opacity: 1; }
+
+/* ============ experiment list ============ */
+.exp-list { display: grid; gap: 8px; margin-top: 22px; }
+.exp {
+  display: grid; grid-template-columns: 34px 1fr auto auto; gap: 12px;
+  align-items: baseline;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 16px;
+}
+.exp .n { color: var(--ink-3); font-weight: 700; font-variant-numeric: tabular-nums; }
+.exp .what b { display: block; color: var(--ink); }
+.exp .what span { font-size: .88rem; color: var(--ink-2); }
+.exp .score { font-weight: 700; font-variant-numeric: tabular-nums; }
+.chip {
+  font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+  padding: 3px 9px; border-radius: 99px; white-space: nowrap;
+}
+.chip.keep { background: color-mix(in srgb, var(--c-keep) 22%, transparent); color: var(--c-keep); }
+.chip.disc { background: color-mix(in srgb, var(--c-mut) 22%, transparent); color: var(--ink-2); }
+.chip.base { background: color-mix(in srgb, var(--c-accent) 25%, transparent); color: var(--c-accent); }
+.exp.kept { border-color: color-mix(in srgb, var(--c-keep) 55%, var(--border)); }
+@media (max-width: 620px) {
+  .exp { grid-template-columns: 26px 1fr; }
+  .exp .score, .exp .chip-cell { grid-column: 2; justify-self: start; }
+}
+
+/* ============ flow ============ */
+.flow { display: grid; gap: 0; margin-top: 24px; max-width: 620px; }
+.fstep {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 14px 18px;
+  display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; align-items: center;
+}
+.fstep b { color: var(--ink); }
+.fstep p { margin: 0; font-size: .9rem; grid-column: 1; }
+.fstep .gain { color: var(--c-keep); font-weight: 700; font-size: .9rem; white-space: nowrap; }
+.farrow { text-align: center; color: var(--ink-3); padding: 2px 0; font-size: 1.05rem; }
+
+/* ============ rules list ============ */
+.rules { padding-left: 1.2em; color: var(--ink-2); }
+.rules li { margin-bottom: .55em; }
+
+/* ============ reveal ============ */
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .5s ease, transform .5s ease; }
+.reveal.in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .reveal { opacity: 1; transform: none; transition: none; } }
+
+/* ============ footer ============ */
+footer { border-top: 1px solid var(--border); margin-top: 70px; padding: 38px 0 60px; font-size: .9rem; }
+footer .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 22px; }
+footer h3 { font-size: .82rem; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); }
+footer ul { list-style: none; margin: 0; padding: 0; }
+footer li { margin-bottom: .45em; color: var(--ink-2); }
+</style>
+</head>
+<body>
+
+<div id="tooltip" role="status" aria-hidden="true"></div>
+
+<div class="topbar">
+  <div class="wrap">
+    <span class="brand">14 Experiments, Zero&nbsp;Humans</span>
+    <nav aria-label="Sections">
+      <a href="#method">Method</a>
+      <a href="#experiments">Experiments</a>
+      <a href="#solver">Solver</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#honesty">Honesty</a>
+    </nav>
+    <button id="themeBtn" aria-label="Toggle color theme">◐ Theme</button>
+  </div>
+</div>
+
+<!-- ================= HERO ================= -->
+<header class="hero wrap">
+  <div class="tiles" aria-hidden="true">
+    <span class="tile flip">A</span><span class="tile flip">G</span><span class="tile flip">E</span><span class="tile flip">N</span><span class="tile flip">T</span>
+  </div>
+  <h1>14 Experiments, Zero&nbsp;Humans</h1>
+  <p class="sub">An AI agent ran its own research program to get better at Wordle — writing code,
+  testing ideas against hidden answers, and deciding alone what to keep.
+  This is what it found, and what happened when it faced a final exam it had never seen.</p>
+  <div class="stats">
+    <div class="stat"><div class="v"><span class="dim">3.90 →</span> <span class="up">3.78</span></div><div class="k">average guesses on the held-out test set (baseline → final solver)</div></div>
+    <div class="stat"><div class="v">99.5%</div><div class="k">of 186 unseen puzzles solved within six guesses</div></div>
+    <div class="stat"><div class="v">3 <span class="dim">of</span> 14</div><div class="k">experimental ideas survived the scoreboard</div></div>
+    <div class="stat"><div class="v">0</div><div class="k">human decisions inside the experiment loop</div></div>
+  </div>
+</header>
+
+<main>
+
+<!-- ================= 30 SECONDS ================= -->
+<section class="wrap reveal" id="tldr">
+  <div class="sec-head">
+    <span class="kicker">The idea in 30 seconds</span>
+    <h2>An AI that does its own research</h2>
+  </div>
+  <div class="cards3">
+    <div class="card">
+      <h3>What</h3>
+      <p>Following Andrej Karpathy's <a href="https://github.com/karpathy/autoresearch">autoresearch</a> pattern:
+      an AI agent (Claude) is pointed at a small codebase and left to improve a Wordle-solving
+      program entirely on its own. Humans set the rules once, then step away.</p>
+    </div>
+    <div class="card">
+      <h3>How</h3>
+      <p>Evolution by scoreboard. Each experiment: edit the solver, play 371 hidden historical
+      puzzles, read a single score back. Better score — keep the change. Worse — revert it.
+      Repeat, forever, with no human in the loop.</p>
+    </div>
+    <div class="card">
+      <h3>Result</h3>
+      <p>The dev score fell from 3.81 to 3.50 average guesses. On a final, never-touched test
+      set of the 186 most recent puzzles, the improvement held up: <strong>3.90 → 3.78</strong>
+      versus the starting solver, solving 99.5% of games.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BACKGROUND ================= -->
+<section class="wrap reveal" id="background">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile b">R</span><span class="tile y">U</span><span class="tile g">L</span><span class="tile b">E</span><span class="tile g">S</span>
+    </div>
+    <h2>Why Wordle is beatable</h2>
+  </div>
+  <div class="prose">
+    <p>Wordle gives you six tries at a hidden five-letter word. After each guess, every letter
+    comes back <strong>green</strong> (right letter, right spot), <strong>yellow</strong>
+    (right letter, wrong spot) or <strong>grey</strong> (not in the word). If the answer is
+    <em>SOLVE</em> and you guess <em>STOLE</em>:</p>
+    <div class="tiles small" style="margin: 6px 0 18px" role="img" aria-label="Example feedback for guessing STOLE when the answer is SOLVE: S green, T grey, O yellow, L yellow, E green">
+      <span class="tile g">S</span><span class="tile b">T</span><span class="tile y">O</span><span class="tile y">L</span><span class="tile g">E</span>
+    </div>
+    <p>Computer scientists long ago worked out near-perfect play against the game's
+    <em>official word list</em>. But the real, daily New York Times puzzle is different: a human
+    editor picks each answer. Editors favour familiar words, have (so far) never repeated a
+    previous answer, and increasingly pick words outside the original list entirely.
+    That human fingerprint is a pattern — and patterns can be learned.</p>
+    <p>The agent was given 1,855 real daily answers (June 2021 – July 2026, from the
+    <a href="https://github.com/Hamster45105/wordle-archive">wordle-archive</a> project) and a
+    simple challenge: <strong>exploit the editorial pattern to guess in fewer tries.</strong></p>
+  </div>
+</section>
+
+<!-- ================= METHOD ================= -->
+<section class="wrap reveal" id="method">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile g">S</span><span class="tile b">P</span><span class="tile y">L</span><span class="tile b">I</span><span class="tile b">T</span>
+    </div>
+    <h2>The method: hide the answers, trust the score</h2>
+  </div>
+  <div class="prose">
+    <p>The 1,855 answers were split by date into three slices — and the agent's access to each
+    was strictly controlled:</p>
+  </div>
+  <div class="splitbar" role="img" aria-label="Chronological split: DEV 1,298 answers (70%), VAL 371 answers (20%), TEST 186 answers (10%)">
+    <div class="dev">DEV · 1,298</div>
+    <div class="val">VAL · 371</div>
+    <div class="test">TEST · 186</div>
+  </div>
+  <div class="splitkey">
+    <span><b>DEV</b> Jun 2021 – Jan 2025 · fully visible: the solver's training signal</span>
+    <span><b>VAL</b> Jan 2025 – Jan 2026 · hidden: the agent sees only a score</span>
+    <span><b>TEST</b> Jan – Jul 2026 · locked: opened once, by a human, at the very end</span>
+  </div>
+  <div class="prose">
+    <p>Every experiment was judged by one number on the hidden VAL slice:
+    <strong>score = average guesses + 10 × failure rate</strong> (an unsolved puzzle counts
+    as 7 guesses <em>and</em> eats a heavy penalty — so reliability matters as much as speed).
+    Lower is better.</p>
+    <p>The guardrails, fixed up front:</p>
+    <ul class="rules">
+      <li>The evaluation harness is <strong>read-only</strong> — the agent can never touch the metric, the data files, or the answer history.</li>
+      <li>The whole 371-game evaluation must finish inside a <strong>60-second budget</strong>, or it scores an automatic 999.</li>
+      <li>Any single improvement bigger than ~0.3 is treated as <strong>suspicious</strong> and audited for data leakage before being believed.</li>
+      <li><strong>Simplicity is a tiebreaker</strong>: equal score from less code wins.</li>
+      <li>The TEST slice is opened <strong>once</strong>, after all experimentation has permanently stopped.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= EXPERIMENT LOG ================= -->
+<section class="wrap reveal" id="experiments">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile y">T</span><span class="tile g">R</span><span class="tile b">I</span><span class="tile g">A</span><span class="tile b">L</span>
+    </div>
+    <h2>Fifteen runs, three breakthroughs</h2>
+  </div>
+  <div class="prose">
+    <p>Each dot is one full evaluation — an idea, coded and judged. Green dots were kept and
+    became the new foundation; grey dots were reverted the moment the score came back worse.
+    The green line is the ratchet: the best solver at each point in time.</p>
+  </div>
+
+  <figure class="chart">
+    <div class="chart-frame">
+      <svg viewBox="0 0 760 400" role="img" aria-label="Score of each of 15 evaluation runs. Best score ratchets down from 3.8059 at the baseline to 3.4987 at run 7, after which eight further attempts all score worse and are discarded. Full data in the table below.">
+        <!-- gridlines -->
+        <g stroke="var(--grid)" stroke-width="1">
+          <line x1="52" y1="354" x2="748" y2="354"/><line x1="52" y1="298" x2="748" y2="298"/>
+          <line x1="52" y1="242" x2="748" y2="242"/><line x1="52" y1="186" x2="748" y2="186"/>
+          <line x1="52" y1="130" x2="748" y2="130"/><line x1="52" y1="74" x2="748" y2="74"/>
+          <line x1="52" y1="18" x2="748" y2="18"/>
+        </g>
+        <g class="axis" text-anchor="end">
+          <text x="44" y="358">3.4</text><text x="44" y="302">3.5</text><text x="44" y="246">3.6</text>
+          <text x="44" y="190">3.7</text><text x="44" y="134">3.8</text><text x="44" y="78">3.9</text>
+          <text x="44" y="22">4.0</text>
+        </g>
+        <g class="axis" text-anchor="middle">
+          <text x="52" y="374">1</text><text x="101.7" y="374">2</text><text x="151.4" y="374">3</text>
+          <text x="201.1" y="374">4</text><text x="250.9" y="374">5</text><text x="300.6" y="374">6</text>
+          <text x="350.3" y="374">7</text><text x="400" y="374">8</text><text x="449.7" y="374">9</text>
+          <text x="499.4" y="374">10</text><text x="549.1" y="374">11</text><text x="598.9" y="374">12</text>
+          <text x="648.6" y="374">13</text><text x="698.3" y="374">14</text><text x="748" y="374">15</text>
+        </g>
+        <text class="axis-t" x="400" y="395" text-anchor="middle">evaluation run</text>
+        <text class="axis-t" x="14" y="186" text-anchor="middle" transform="rotate(-90 14 186)">score (lower is better)</text>
+
+        <!-- ratchet line -->
+        <path d="M52.0 126.7 H151.4 V149.3 H201.1 V264.1 H350.3 V298.7 H748.0"
+              fill="none" stroke="var(--c-keep)" stroke-width="2" opacity="0.55" stroke-linejoin="round"/>
+
+        <!-- discarded points -->
+        <g fill="var(--c-mut)">
+          <circle cx="101.7" cy="111.6" r="5"/><circle cx="250.9" cy="43.6" r="5"/>
+          <circle cx="300.6" cy="259.5" r="5"/><circle cx="400" cy="241.4" r="5"/>
+          <circle cx="449.7" cy="295.8" r="5"/><circle cx="499.4" cy="242.9" r="5"/>
+          <circle cx="549.1" cy="268.5" r="5"/><circle cx="598.9" cy="297.3" r="5"/>
+          <circle cx="648.6" cy="259.5" r="5"/><circle cx="698.3" cy="253.5" r="5"/>
+          <circle cx="748" cy="273.1" r="5"/>
+        </g>
+        <!-- baseline point -->
+        <circle cx="52" cy="126.7" r="6" fill="var(--c-accent)"/>
+        <!-- kept points -->
+        <g fill="var(--c-keep)">
+          <circle cx="151.4" cy="149.3" r="6"/><circle cx="201.1" cy="264.1" r="6"/>
+          <circle cx="350.3" cy="298.7" r="6"/>
+        </g>
+        <circle cx="350.3" cy="298.7" r="9.5" fill="none" stroke="var(--c-keep)" stroke-width="1.5" opacity="0.7"/>
+
+        <!-- selective direct labels -->
+        <text class="dlabel" x="46" y="110">3.81</text>
+        <text class="dlabel2" x="160" y="143">3.77</text>
+        <text class="dlabel2" x="210" y="258">3.56</text>
+        <text class="dlabel" x="345" y="322">3.50 — best, never beaten</text>
+
+        <!-- hover targets + focus rings -->
+        <g id="chartA-hits">
+        </g>
+      </svg>
+    </div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--c-accent)"></span> baseline</span>
+      <span><span class="sw" style="background:var(--c-keep)"></span> kept</span>
+      <span><span class="sw" style="background:var(--c-mut)"></span> discarded</span>
+      <span><span class="sw line" style="background:var(--c-keep);opacity:.55"></span> best so far</span>
+    </div>
+    <figcaption>Score on the hidden VAL slice (371 games) for all 15 evaluation runs, in order.</figcaption>
+    <details class="tableview">
+      <summary>View as table</summary>
+      <table>
+        <thead><tr><th>#</th><th>Idea</th><th>Score</th><th>Outcome</th></tr></thead>
+        <tbody id="expTable"></tbody>
+      </table>
+    </details>
+  </figure>
+
+  <div class="exp-list" id="expList"></div>
+
+  <div class="prose" style="margin-top:22px">
+    <p>The shape of the log tells its own story. Three ideas genuinely worked — and then
+    <strong>eight consecutive attempts failed to beat run 7</strong>, despite trying
+    fundamentally different tactics (information theory, lookahead search, letter-pair
+    patterns, alternative scoring math). That plateau is the signal that a real local
+    optimum had been found, and the loop was closed.</p>
+  </div>
+</section>
+
+<!-- ================= FINAL SOLVER ================= -->
+<section class="wrap reveal" id="solver">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile g">S</span><span class="tile g">O</span><span class="tile b">L</span><span class="tile y">V</span><span class="tile g">E</span>
+    </div>
+    <h2>What the winning solver actually does</h2>
+  </div>
+  <div class="prose">
+    <p>The final strategy is four plain steps — about 40 lines of Python. Each turn:</p>
+  </div>
+  <div class="flow">
+    <div class="fstep">
+      <b>1 · Keep only words that fit the clues</b>
+      <p>Start from 2,325 plausible answers (the official pool plus every historical answer).
+      Cross off anything inconsistent with the green/yellow/grey feedback so far.</p>
+    </div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep">
+      <b>2 · Set aside words the NYT has already used</b>
+      <p>The editors have never repeated an answer. Already-used words stay available as a
+      fallback but are never guessed while a fresh candidate remains.</p>
+      <span class="gain">−0.20 score</span>
+    </div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep">
+      <b>3 · Score every remaining candidate</b>
+      <p>Two signals, added together: how common each of the word's letters is <em>in that
+      position</em> among the remaining candidates, plus how much the NYT editors historically
+      favour those letters in those positions.</p>
+      <span class="gain">−0.04 &amp; −0.06</span>
+    </div>
+    <div class="farrow" aria-hidden="true">↓</div>
+    <div class="fstep">
+      <b>4 · Guess the top scorer</b>
+      <p>No probe words, no elaborate game theory — always guess a word that could actually be
+      the answer. The scoreboard consistently punished anything cleverer.</p>
+    </div>
+  </div>
+  <div class="prose" style="margin-top:22px">
+    <p>Just as telling is what <em>didn't</em> survive: entropy-maximising guesses, lookahead
+    search, letter-pair statistics, and multiplicative scoring — textbook-respectable ideas,
+    all reverted because the scoreboard said no. The agent's discipline, not its cleverness,
+    is what produced the result.</p>
+  </div>
+</section>
+
+<!-- ================= DISTRIBUTION ================= -->
+<section class="wrap reveal" id="games">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile b">G</span><span class="tile y">A</span><span class="tile g">M</span><span class="tile b">E</span><span class="tile g">S</span>
+    </div>
+    <h2>Where the improvement lives</h2>
+  </div>
+  <div class="prose">
+    <p>On the 186 held-out test puzzles, both solvers failed exactly once. The gain is
+    concentrated in one place: <strong>puzzles cracked in three guesses instead of four</strong>.</p>
+  </div>
+
+  <figure class="chart">
+    <div class="chart-frame">
+      <svg viewBox="0 0 760 340" role="img" aria-label="Grouped bar chart of guesses needed per game on the 186 test puzzles, baseline versus final solver. The final solver solves 70 games in 3 guesses versus 55 for the baseline. Full data in the table below.">
+        <g stroke="var(--grid)" stroke-width="1">
+          <line x1="44" y1="228" x2="748" y2="228"/><line x1="44" y1="168" x2="748" y2="168"/>
+          <line x1="44" y1="108" x2="748" y2="108"/><line x1="44" y1="48" x2="748" y2="48"/>
+        </g>
+        <line x1="44" y1="288" x2="748" y2="288" stroke="var(--baseline)" stroke-width="1"/>
+        <g class="axis" text-anchor="end">
+          <text x="36" y="292">0</text><text x="36" y="232">20</text><text x="36" y="172">40</text>
+          <text x="36" y="112">60</text><text x="36" y="52">80</text>
+        </g>
+        <g class="axis" text-anchor="middle">
+          <text x="94.3" y="308">1</text><text x="194.9" y="308">2</text><text x="295.4" y="308">3</text>
+          <text x="396" y="308">4</text><text x="496.6" y="308">5</text><text x="597.1" y="308">6</text>
+          <text x="697.7" y="308">✕ failed</text>
+        </g>
+        <text class="axis-t" x="396" y="330" text-anchor="middle">guesses needed</text>
+        <text class="axis-t" x="12" y="168" text-anchor="middle" transform="rotate(-90 12 168)">games (of 186)</text>
+
+        <!-- baseline bars (grey) -->
+        <g fill="var(--c-mut)">
+          <path d="M167.9,288 V262 Q167.9,258 171.9,258 H189.9 Q193.9,258 193.9,262 V288 Z"/>
+          <path d="M268.4,288 V127 Q268.4,123 272.4,123 H290.4 Q294.4,123 294.4,127 V288 Z"/>
+          <path d="M369,288 V46 Q369,42 373,42 H391 Q395,42 395,46 V288 Z"/>
+          <path d="M469.6,288 V196 Q469.6,192 473.6,192 H491.6 Q495.6,192 495.6,196 V288 Z"/>
+          <path d="M570.1,288 V274 Q570.1,270 574.1,270 H592.1 Q596.1,270 596.1,274 V288 Z"/>
+          <path d="M670.7,288 V286.5 Q670.7,285 672.2,285 H695.2 Q696.7,285 696.7,286.5 V288 Z"/>
+        </g>
+        <!-- final bars (green) -->
+        <g fill="var(--c-keep)">
+          <path d="M195.9,288 V259 Q195.9,255 199.9,255 H217.9 Q221.9,255 221.9,259 V288 Z"/>
+          <path d="M296.4,288 V82 Q296.4,78 300.4,78 H318.4 Q322.4,78 322.4,82 V288 Z"/>
+          <path d="M397,288 V76 Q397,72 401,72 H419 Q423,72 423,76 V288 Z"/>
+          <path d="M497.6,288 V217 Q497.6,213 501.6,213 H519.6 Q523.6,213 523.6,217 V288 Z"/>
+          <path d="M598.1,288 V271 Q598.1,267 602.1,267 H620.1 Q624.1,267 624.1,271 V288 Z"/>
+          <path d="M698.7,288 V286.5 Q698.7,285 700.2,285 H723.2 Q724.7,285 724.7,286.5 V288 Z"/>
+        </g>
+        <!-- selective labels on the story group -->
+        <text class="dlabel2" x="281.4" y="115" text-anchor="middle">55</text>
+        <text class="dlabel" x="309.4" y="70" text-anchor="middle">70</text>
+        <g id="chartB-hits"></g>
+      </svg>
+    </div>
+    <div class="legend">
+      <span><span class="sw" style="background:var(--c-mut)"></span> baseline solver</span>
+      <span><span class="sw" style="background:var(--c-keep)"></span> final solver</span>
+    </div>
+    <figcaption>Guesses needed per game on the 186 held-out test puzzles.</figcaption>
+    <details class="tableview">
+      <summary>View as table</summary>
+      <table>
+        <thead><tr><th>Guesses</th><th>Baseline</th><th>Final</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>0</td><td>0</td></tr>
+          <tr><td>2</td><td>10</td><td>11</td></tr>
+          <tr><td>3</td><td>55</td><td>70</td></tr>
+          <tr><td>4</td><td>82</td><td>72</td></tr>
+          <tr><td>5</td><td>32</td><td>25</td></tr>
+          <tr><td>6</td><td>6</td><td>7</td></tr>
+          <tr><td>Failed</td><td>1</td><td>1</td></tr>
+        </tbody>
+      </table>
+    </details>
+  </figure>
+</section>
+
+<!-- ================= BENCHMARKS ================= -->
+<section class="wrap reveal" id="benchmarks">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile g">S</span><span class="tile b">C</span><span class="tile y">O</span><span class="tile g">R</span><span class="tile b">E</span>
+    </div>
+    <h2>How good is 3.78, really?</h2>
+  </div>
+  <div class="prose">
+    <p>Published solvers cluster into two camps. Exhaustive search against the game's
+    <em>fixed official list</em> achieves a proven optimum of 3.42 average guesses. Machine
+    learning approaches — deep reinforcement learning, Q-learning, actor-critic agents —
+    have consistently landed <em>behind</em> classical search, despite training on millions
+    of games.</p>
+  </div>
+
+  <figure class="chart">
+    <div class="chart-frame">
+      <svg viewBox="0 0 760 260" role="img" aria-label="Dot plot of average guesses for five solvers. Theoretical optimum 3.42, Q-learning 3.77, this project 3.78 on held-out test, deep reinforcement learning about 3.9, actor-critic 4.85 or more. Full data in the table below.">
+        <g stroke="var(--grid)" stroke-width="1">
+          <line x1="210" y1="16" x2="210" y2="232"/><line x1="316" y1="16" x2="316" y2="232"/>
+          <line x1="422" y1="16" x2="422" y2="232"/><line x1="528" y1="16" x2="528" y2="232"/>
+          <line x1="634" y1="16" x2="634" y2="232"/><line x1="740" y1="16" x2="740" y2="232"/>
+        </g>
+        <g class="axis" text-anchor="middle">
+          <text x="210" y="250">3.0</text><text x="316" y="250">3.5</text><text x="422" y="250">4.0</text>
+          <text x="528" y="250">4.5</text><text x="634" y="250">5.0</text><text x="740" y="250">5.5</text>
+        </g>
+        <g class="axis" text-anchor="end">
+          <text x="196" y="42">Theoretical optimum</text>
+          <text x="196" y="87">Q-learning bot</text>
+          <text x="196" y="132" style="font-weight:700;fill:var(--ink)">This project</text>
+          <text x="196" y="177">Deep RL (20M games)</text>
+          <text x="196" y="222">Actor-critic RL</text>
+        </g>
+        <g stroke="var(--baseline)" stroke-width="1">
+          <line x1="210" y1="38" x2="299.3" y2="38"/><line x1="210" y1="83" x2="372.6" y2="83"/>
+          <line x1="210" y1="128" x2="376.4" y2="128"/><line x1="210" y1="173" x2="400.8" y2="173"/>
+          <line x1="210" y1="218" x2="602.2" y2="218"/>
+        </g>
+        <circle cx="299.3" cy="38" r="7" fill="var(--c-mut)"/>
+        <circle cx="372.6" cy="83" r="7" fill="var(--c-mut)"/>
+        <circle cx="376.4" cy="128" r="8" fill="var(--c-keep)"/>
+        <circle cx="376.4" cy="128" r="12" fill="none" stroke="var(--c-keep)" stroke-width="1.5" opacity="0.7"/>
+        <circle cx="400.8" cy="173" r="7" fill="var(--c-mut)"/>
+        <circle cx="602.2" cy="218" r="7" fill="var(--c-mut)"/>
+        <g class="dlabel2">
+          <text x="313" y="42">3.42</text>
+          <text x="386.6" y="87">3.77</text>
+          <text x="394.4" y="132" class="dlabel">3.78</text>
+          <text x="414.8" y="177">~3.90</text>
+          <text x="616.2" y="222">4.85+</text>
+        </g>
+        <g id="chartC-hits"></g>
+      </svg>
+    </div>
+    <figcaption>Average guesses per solved game, as reported by each source. Lower is better.</figcaption>
+    <details class="tableview">
+      <summary>View as table &amp; sources</summary>
+      <table>
+        <thead><tr><th>Approach</th><th>Avg guesses</th><th>Setting</th><th>Source</th></tr></thead>
+        <tbody>
+          <tr><td>Exhaustive decision-tree search</td><td>3.4212</td><td>fixed 2,315-word pool</td><td><a href="https://www.poirrier.ca/notes/wordle-optimal/">poirrier.ca</a></td></tr>
+          <tr><td>Q-learning bot</td><td>3.767</td><td>1,000 games, 99.2% win</td><td><a href="https://www.rootstrap.com/blog/how-to-solve-wordle-using-machine-learning">Rootstrap</a></td></tr>
+          <tr><td><strong>This project</strong></td><td><strong>3.7849</strong></td><td>held-out real NYT answers</td><td>this page</td></tr>
+          <tr><td>Deep RL, ~20M training games</td><td>~3.9</td><td>99.5% win rate</td><td><a href="https://wandb.ai/andrewkho/wordle-solver/reports/Solving-Wordle-with-Reinforcement-Learning--VmlldzoxNTUzOTc4">Weights &amp; Biases</a></td></tr>
+          <tr><td>Actor-critic / A2C agents</td><td>4.85–5.31</td><td>42–46% success</td><td><a href="https://ieeexplore.ieee.org/iel8/11293843/11293984/11294192.pdf">IEEE</a></td></tr>
+        </tbody>
+      </table>
+    </details>
+  </figure>
+
+  <div class="prose" style="margin-top:16px">
+    <p><strong>The honest caveat:</strong> these numbers come from different settings. The 3.42
+    optimum assumes the answer always comes from a fixed, known list — this project's puzzles
+    are drawn from the drifting real-world editorial stream, where some answers fall outside
+    every known list. The comparison that <em>is</em> clean: an agent iterating for an
+    afternoon on a laptop, using ~40 lines of statistics, matched or beat every published
+    machine-learning solver — echoing the field's own finding that on a small, exactly
+    computable game, learned policies have yet to beat classical analysis.</p>
+  </div>
+</section>
+
+<!-- ================= LIMITATIONS ================= -->
+<section class="wrap reveal" id="honesty">
+  <div class="sec-head">
+    <div class="tiles small" aria-hidden="true">
+      <span class="tile g">T</span><span class="tile g">R</span><span class="tile y">U</span><span class="tile b">T</span><span class="tile b">H</span>
+    </div>
+    <h2>The final exam, and what it revealed</h2>
+  </div>
+  <div class="prose">
+    <p>During development the score fell 3.81 → 3.50, an improvement of 0.31. On the locked
+    TEST slice, the improvement was <strong>0.12</strong> (3.90 → 3.78). About 40% of the
+    apparent gain survived. Two well-understood effects explain the gap:</p>
+    <ul class="rules">
+      <li><strong>Selection bias.</strong> Fifteen keep/discard decisions were made against one
+      371-game scoreboard. Ideas that got lucky on that particular slice were kept; their luck
+      didn't transfer. This is precisely the optimism a held-out set exists to expose.</li>
+      <li><strong>Time drift.</strong> TEST holds the most <em>recent</em> puzzles, farthest
+      from the historical data the solver's statistics were fitted on. The editors' vocabulary
+      keeps moving — a growing share of answers falls outside every list the solver knows —
+      so its edge decays with distance from its training data.</li>
+    </ul>
+    <p>Neither effect is a flaw in the result; both are the reason the experiment was designed
+    with a locked test set in the first place. The claims this page makes are the ones that
+    survived it: a genuine 0.12 improvement on unseen data, a 99.5% solve rate, and a
+    development process that never once peeked at the answers.</p>
+    <p class="muted">One more disclosure: the run schedule (VAL evaluated many times, TEST
+    exactly twice — once per solver, after the loop closed) is itself part of the method,
+    and both TEST runs are reported here in full.</p>
+  </div>
+</section>
+
+</main>
+
+<!-- ================= FOOTER ================= -->
+<footer>
+  <div class="wrap cols">
+    <div>
+      <h3>Project</h3>
+      <ul>
+        <li><a href="https://github.com/JamesRoberts1000/wordle-autoresearch">Source code &amp; experiment log</a></li>
+        <li>Hand-built single-file page — no frameworks, no build step</li>
+        <li>Experiments run autonomously by Claude (Anthropic), supervised by James Roberts</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Author</h3>
+      <ul>
+        <li>James Roberts</li>
+        <li><a href="https://github.com/JamesRoberts1000">github.com/JamesRoberts1000</a></li>
+      </ul>
+    </div>
+    <div>
+      <h3>Credits &amp; data</h3>
+      <ul>
+        <li><a href="https://github.com/karpathy/autoresearch">Karpathy's autoresearch pattern</a></li>
+        <li><a href="https://github.com/Hamster45105/wordle-archive">wordle-archive</a> (answer history)</li>
+        <li><a href="https://www.poirrier.ca/notes/wordle-optimal/">Optimality results</a> · <a href="https://tomjohnston.co.uk/blog/2022-02-07-optimal-wordle-strategies.html">optimal strategies</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ============ data ============ */
+const EXPERIMENTS = [
+  [1,  "Baseline", "Guess the candidate sharing letters with the most remaining candidates.", 3.8059, "base"],
+  [2,  "Entropy guessing", "Pick guesses that maximise information gained (Shannon entropy). Optimised elimination, not being right.", 3.8329, "discard"],
+  [3,  "Positional letters", "Score letters by how often they appear in that exact position among candidates.", 3.7655, "keep"],
+  [4,  "No repeats", "The NYT has never repeated an answer — prefer words never used before.", 3.5606, "keep"],
+  [5,  "Stats from unused only", "Compute letter statistics only from never-used words. Noisier stats, tripled failures.", 3.9542, "discard"],
+  [6,  "Distinct-letter tie-break", "Prefer words with more unique letters when scores tie.", 3.5687, "discard"],
+  [7,  "Editorial prior", "Blend in which letters NYT editors historically favour, per position. The final breakthrough.", 3.4987, "keep"],
+  [8,  "Editorial prior ×2", "Trust the editorial signal twice as much. Too much.", 3.6011, "discard"],
+  [9,  "Editorial prior ×0.5", "Trust it half as much. Equal weighting was the sweet spot.", 3.5040, "discard"],
+  [10, "Excess-frequency prior", "Weight letters by how much editors over-pick them versus the pool.", 3.5984, "discard"],
+  [11, "Entropy opening word", "Precompute the information-optimal first guess (“raise”).", 3.5526, "discard"],
+  [12, "Endgame prior boost", "Lean harder on editorial statistics when few candidates remain.", 3.5013, "discard"],
+  [13, "Multiplicative scoring", "Multiply positional scores instead of adding them.", 3.5687, "discard"],
+  [14, "Letter-pair patterns", "Add statistics on adjacent letter pairs (“TH”, “ST”…).", 3.5795, "discard"],
+  [15, "Endgame lookahead", "Search one move ahead to minimise remaining candidates. Faster on average — but failed more.", 3.5445, "discard"],
+];
+const XA = [52,101.7,151.4,201.1,250.9,300.6,350.3,400,449.7,499.4,549.1,598.9,648.6,698.3,748];
+const YA = [126.7,111.6,149.3,264.1,43.6,259.5,298.7,241.4,295.8,242.9,268.5,297.3,259.5,253.5,273.1];
+
+/* ============ experiment list + table ============ */
+const listEl = document.getElementById("expList");
+const tblEl = document.getElementById("expTable");
+const CHIP = { base: ["base", "baseline"], keep: ["keep", "kept"], discard: ["disc", "discarded"] };
+for (const [n, name, desc, score, status] of EXPERIMENTS) {
+  const [cls, word] = CHIP[status];
+  const row = document.createElement("div");
+  row.className = "exp" + (status === "keep" ? " kept" : "");
+  row.innerHTML = `<span class="n">${n}</span>
+    <span class="what"><b>${name}</b><span>${desc}</span></span>
+    <span class="score">${score.toFixed(4)}</span>
+    <span class="chip-cell"><span class="chip ${cls}">${word}</span></span>`;
+  listEl.appendChild(row);
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${n}</td><td>${name}</td><td>${score.toFixed(4)}</td><td>${word}</td>`;
+  tblEl.appendChild(tr);
+}
+
+/* ============ tooltips ============ */
+const tip = document.getElementById("tooltip");
+function showTip(target, html) {
+  tip.innerHTML = html;
+  tip.classList.add("show");
+  tip.setAttribute("aria-hidden", "false");
+  const r = target.getBoundingClientRect();
+  const tw = tip.offsetWidth, th = tip.offsetHeight;
+  let x = r.left + r.width / 2 - tw / 2 + window.scrollX;
+  x = Math.max(8, Math.min(x, document.documentElement.clientWidth - tw - 8));
+  tip.style.left = x + "px";
+  tip.style.top = (r.top + window.scrollY - th - 10) + "px";
+}
+function hideTip() { tip.classList.remove("show"); tip.setAttribute("aria-hidden", "true"); }
+function attachTips(root) {
+  root.addEventListener("mouseover", e => { const t = e.target.closest("[data-tip]"); if (t) showTip(t, t.dataset.tip); });
+  root.addEventListener("mouseout", e => { if (e.target.closest("[data-tip]")) hideTip(); });
+  root.addEventListener("focusin", e => { const t = e.target.closest("[data-tip]"); if (t) showTip(t, t.dataset.tip); });
+  root.addEventListener("focusout", e => { if (e.target.closest("[data-tip]")) hideTip(); });
+}
+attachTips(document.body);
+
+/* chart A hover targets */
+const hitsA = document.getElementById("chartA-hits");
+EXPERIMENTS.forEach(([n, name, desc, score, status], i) => {
+  const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  c.setAttribute("cx", XA[i]); c.setAttribute("cy", YA[i]); c.setAttribute("r", 15);
+  c.setAttribute("class", "hit"); c.setAttribute("tabindex", "0");
+  c.setAttribute("role", "img");
+  const word = CHIP[status][1];
+  c.setAttribute("aria-label", `Run ${n}: ${name}. Score ${score.toFixed(4)}, ${word}.`);
+  c.dataset.tip = `<b>Run ${n} · ${name}</b><br>${desc}<br>score <b>${score.toFixed(4)}</b> · ${word}`;
+  const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  ring.setAttribute("cx", XA[i]); ring.setAttribute("cy", YA[i]); ring.setAttribute("r", 9);
+  ring.setAttribute("class", "focusring");
+  hitsA.appendChild(c); hitsA.appendChild(ring);
+});
+
+/* chart B hover targets */
+const DIST = [["1", 0, 0], ["2", 10, 11], ["3", 55, 70], ["4", 82, 72], ["5", 32, 25], ["6", 6, 7], ["✕ failed", 1, 1]];
+const hitsB = document.getElementById("chartB-hits");
+DIST.forEach(([lab, b, f], g) => {
+  const r = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  const start = 44 + g * (704 / 7);
+  r.setAttribute("x", start + 4); r.setAttribute("y", 18);
+  r.setAttribute("width", 704 / 7 - 8); r.setAttribute("height", 270);
+  r.setAttribute("class", "hit"); r.setAttribute("tabindex", "0");
+  r.setAttribute("role", "img");
+  const what = lab.includes("failed") ? "Failed" : `Solved in ${lab}`;
+  r.setAttribute("aria-label", `${what}: baseline ${b} games, final ${f} games.`);
+  r.dataset.tip = `<b>${what}</b><br>baseline <b>${b}</b> · final <b>${f}</b>`;
+  hitsB.appendChild(r);
+});
+
+/* chart C hover targets */
+const BENCH = [
+  ["Theoretical optimum", "3.4212 — exhaustive decision-tree search over the fixed 2,315-word pool", 299.3, 38],
+  ["Q-learning bot", "3.767 average over 1,000 games, 99.2% win rate", 372.6, 83],
+  ["This project", "3.7849 on 186 held-out real NYT answers, 99.5% solved", 376.4, 128],
+  ["Deep RL", "~3.9 average after ~20 million training games, 99.5% win rate", 400.8, 173],
+  ["Actor-critic RL", "4.85–5.31 average, 42–46% success rate", 602.2, 218],
+];
+const hitsC = document.getElementById("chartC-hits");
+BENCH.forEach(([name, desc, x, y]) => {
+  const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("r", 16);
+  c.setAttribute("class", "hit"); c.setAttribute("tabindex", "0");
+  c.setAttribute("role", "img");
+  c.setAttribute("aria-label", `${name}: ${desc}`);
+  c.dataset.tip = `<b>${name}</b><br>${desc}`;
+  const ring = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  ring.setAttribute("cx", x); ring.setAttribute("cy", y); ring.setAttribute("r", 11);
+  ring.setAttribute("class", "focusring");
+  hitsC.appendChild(c); hitsC.appendChild(ring);
+});
+
+/* ============ theme toggle ============ */
+const btn = document.getElementById("themeBtn");
+const stored = localStorage.getItem("theme");
+if (stored) document.documentElement.dataset.theme = stored;
+btn.addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme ||
+    (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem("theme", next);
+});
+
+/* ============ scroll reveal ============ */
+if (!matchMedia("(prefers-reduced-motion: reduce)").matches && "IntersectionObserver" in window) {
+  const io = new IntersectionObserver(entries => {
+    for (const en of entries) if (en.isIntersecting) { en.target.classList.add("in"); io.unobserve(en.target); }
+  }, { rootMargin: "0px 0px -60px" });
+  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
+} else {
+  document.querySelectorAll(".reveal").forEach(el => el.classList.add("in"));
+}
+</script>
+<noscript><style>.reveal { opacity: 1; transform: none; }</style></noscript>
+</body>
+</html>

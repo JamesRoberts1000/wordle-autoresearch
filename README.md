@@ -4,6 +4,11 @@ An adaptation of Andrej Karpathy's [autoresearch](https://github.com/karpathy/au
 pattern to Wordle: an AI agent autonomously iterates on a solver, scored against a
 hidden validation slice of real historical NYT answers.
 
+**📊 [Read the full interactive report](https://jamesroberts1000.github.io/wordle-autoresearch/)** —
+"14 Experiments, Zero Humans": every experiment, the final solver, and how it held up
+on a locked test set. (Served from [`docs/`](docs/index.html) via GitHub Pages —
+enable it under Settings → Pages → Deploy from branch → `/docs`.)
+
 Three files matter:
 
 - **`prepare.py`** — fixed data prep, chronological DEV/VAL/TEST splits, the
