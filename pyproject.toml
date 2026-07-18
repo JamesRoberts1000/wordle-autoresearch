@@ -1,0 +1,6 @@
+[project]
+name = "wordle-autoresearch"
+version = "0.1.0"
+description = "Autonomous agent loop discovering Wordle strategies tuned to the real NYT answer distribution"
+requires-python = ">=3.10"
+dependencies = []
