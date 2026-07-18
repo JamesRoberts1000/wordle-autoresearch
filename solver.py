@@ -11,6 +11,9 @@ Strategy:
     position among the remaining candidates.
   - Real NYT answers never repeat, so words already seen in dev_answers are
     deprioritized (not hard-excluded) among the scored candidates.
+  - The positional score blends the dynamic remaining-candidate frequency
+    with a static positional letter-frequency prior fitted on dev_answers,
+    to capture editorial letter/position bias beyond pure elimination.
 
 Contract with prepare.py (do not change the interface):
   Solver(dev_answers, allowed, pool)   # lists of lowercase 5-letter words
@@ -31,6 +34,11 @@ class Solver:
         self.allowed = list(allowed)
         self.universe = sorted(set(pool) | set(dev_answers))
         self.used = set(dev_answers)
+        n_dev = len(dev_answers)
+        self.dev_pos_freq = [
+            {ch: c / n_dev for ch, c in Counter(w[i] for w in dev_answers).items()}
+            for i in range(5)
+        ]
 
     def new_game(self) -> None:
         pass  # baseline keeps no per-game state; history is re-filtered
@@ -48,10 +56,13 @@ class Solver:
             cands = self._consistent(self.allowed, history)
         if not cands:  # should not happen; guess anything legal
             return self.allowed[0]
+        n = len(cands)
         pos_counts = [Counter(w[i] for w in cands) for i in range(5)]
 
-        def score(w: str) -> int:
-            return sum(pos_counts[i][w[i]] for i in range(5))
+        def score(w: str) -> float:
+            dynamic = sum(pos_counts[i][w[i]] / n for i in range(5))
+            prior = sum(self.dev_pos_freq[i].get(w[i], 0.0) for i in range(5))
+            return dynamic + prior
 
         unused = [w for w in cands if w not in self.used]
         pick_from = unused if unused else cands
