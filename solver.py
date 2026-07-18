@@ -1,13 +1,14 @@
 """
 solver.py — the ONE file the agent edits.
 
-Baseline strategy (deliberately simple, plenty of headroom):
+Strategy:
   - Candidate universe = curated answer pool UNION historical DEV answers.
   - Each turn, keep only candidates consistent with all feedback so far.
   - If no candidate survives (answer outside the universe), fall back to
     consistent words from the full allowed-guess list.
-  - Guess the candidate whose set of unique letters is most frequent among
-    the remaining candidates (greedy letter-frequency heuristic).
+  - Guess the candidate scoring highest under a positional letter-frequency
+    heuristic: for each position, how common is this letter at this
+    position among the remaining candidates.
 
 Contract with prepare.py (do not change the interface):
   Solver(dev_answers, allowed, pool)   # lists of lowercase 5-letter words
@@ -44,5 +45,6 @@ class Solver:
             cands = self._consistent(self.allowed, history)
         if not cands:  # should not happen; guess anything legal
             return self.allowed[0]
-        counts = Counter(ch for w in cands for ch in set(w))
-        return max(cands, key=lambda w: (sum(counts[c] for c in set(w)), w))
+        pos_counts = [Counter(w[i] for w in cands) for i in range(5)]
+        return max(cands, key=lambda w: (sum(pos_counts[i][w[i]]
+                                              for i in range(5)), w))
