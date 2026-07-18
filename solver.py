@@ -9,6 +9,8 @@ Strategy:
   - Guess the candidate scoring highest under a positional letter-frequency
     heuristic: for each position, how common is this letter at this
     position among the remaining candidates.
+  - Real NYT answers never repeat, so words already seen in dev_answers are
+    deprioritized (not hard-excluded) among the scored candidates.
 
 Contract with prepare.py (do not change the interface):
   Solver(dev_answers, allowed, pool)   # lists of lowercase 5-letter words
@@ -28,6 +30,7 @@ class Solver:
                  pool: list[str]):
         self.allowed = list(allowed)
         self.universe = sorted(set(pool) | set(dev_answers))
+        self.used = set(dev_answers)
 
     def new_game(self) -> None:
         pass  # baseline keeps no per-game state; history is re-filtered
@@ -46,5 +49,10 @@ class Solver:
         if not cands:  # should not happen; guess anything legal
             return self.allowed[0]
         pos_counts = [Counter(w[i] for w in cands) for i in range(5)]
-        return max(cands, key=lambda w: (sum(pos_counts[i][w[i]]
-                                              for i in range(5)), w))
+
+        def score(w: str) -> int:
+            return sum(pos_counts[i][w[i]] for i in range(5))
+
+        unused = [w for w in cands if w not in self.used]
+        pick_from = unused if unused else cands
+        return max(pick_from, key=lambda w: (score(w), w))
