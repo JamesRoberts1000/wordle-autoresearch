@@ -89,7 +89,7 @@ h2 { font-size: 1.7rem; }
 h3 { font-size: 1.12rem; }
 p { margin: 0 0 1em; color: var(--ink-2); }
 p strong, li strong { color: var(--ink); }
-section { padding: 64px 0 24px; }
+section.wrap { padding-top: 88px; padding-bottom: 28px; }
 small, .muted { color: var(--ink-3); }
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -370,8 +370,9 @@ footer li { margin-bottom: .45em; color: var(--ink-2); }
     </div>
     <p>Computer scientists long ago worked out near-perfect play against the game's
     <em>official word list</em>. But the real, daily New York Times puzzle is different: a human
-    editor picks each answer. Editors favour familiar words, have (so far) never repeated a
-    previous answer, and increasingly pick words outside the original list entirely.
+    editor picks each answer. Editors favour familiar words, only very rarely repeat a
+    previous answer (the first repeat in the game's history — CIGAR, its original debut word —
+    came in February 2026), and increasingly pick words outside the original list entirely.
     That human fingerprint is a pattern — and patterns can be learned.</p>
     <p>The agent was given 1,855 real daily answers (June 2021 – July 2026, from the
     <a href="https://github.com/Hamster45105/wordle-archive">wordle-archive</a> project) and a
@@ -536,7 +537,7 @@ footer li { margin-bottom: .45em; color: var(--ink-2); }
     <div class="farrow" aria-hidden="true">↓</div>
     <div class="fstep">
       <b>2 · Set aside words the NYT has already used</b>
-      <p>The editors have never repeated an answer. Already-used words stay available as a
+      <p>The editors have rarely repeated an answer. Already-used words stay available as a
       fallback but are never guessed while a fresh candidate remains.</p>
       <span class="gain">−0.20 score</span>
     </div>
@@ -745,7 +746,10 @@ footer li { margin-bottom: .45em; color: var(--ink-2); }
       <li><strong>Time drift.</strong> TEST holds the most <em>recent</em> puzzles, farthest
       from the historical data the solver's statistics were fitted on. The editors' vocabulary
       keeps moving — a growing share of answers falls outside every list the solver knows —
-      so its edge decays with distance from its training data.</li>
+      so its edge decays with distance from its training data. The clearest example: in
+      February 2026, mid-way through the TEST window, the NYT began occasionally repeating
+      past answers for the first time in the game's history — directly eroding the solver's
+      no-repeat assumption, its single most valuable discovery.</li>
     </ul>
     <p>Neither effect is a flaw in the result; both are the reason the experiment was designed
     with a locked test set in the first place. The claims this page makes are the ones that
@@ -794,7 +798,7 @@ const EXPERIMENTS = [
   [1,  "Baseline", "Guess the candidate sharing letters with the most remaining candidates.", 3.8059, "base"],
   [2,  "Entropy guessing", "Pick guesses that maximise information gained (Shannon entropy). Optimised elimination, not being right.", 3.8329, "discard"],
   [3,  "Positional letters", "Score letters by how often they appear in that exact position among candidates.", 3.7655, "keep"],
-  [4,  "No repeats", "The NYT has never repeated an answer — prefer words never used before.", 3.5606, "keep"],
+  [4,  "No repeats", "The NYT has rarely repeated an answer — prefer words never used before.", 3.5606, "keep"],
   [5,  "Stats from unused only", "Compute letter statistics only from never-used words. Noisier stats, tripled failures.", 3.9542, "discard"],
   [6,  "Distinct-letter tie-break", "Prefer words with more unique letters when scores tie.", 3.5687, "discard"],
   [7,  "Editorial prior", "Blend in which letters NYT editors historically favour, per position. The final breakthrough.", 3.4987, "keep"],
